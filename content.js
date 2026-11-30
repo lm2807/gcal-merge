@@ -544,6 +544,7 @@
       schedule();
     });
 
+    document.documentElement.setAttribute('data-gcm-version', chrome.runtime.getManifest().version);
     observer = new MutationObserver(schedule);
     window.addEventListener('resize', schedule);
     observe();

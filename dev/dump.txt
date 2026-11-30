@@ -1,0 +1,1 @@
+! pbpaste > ~/git/gcal-merge/dev/dump.txt
