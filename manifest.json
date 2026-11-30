@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Calendar Merge",
+  "version": "0.1.0",
+  "description": "Shows the same Google Calendar event on several calendars as one tile split into each calendar's color, with tabs to switch between copies.",
+  "permissions": ["storage"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Calendar Merge: on (click to toggle)" },
+  "content_scripts": [
+    {
+      "matches": ["https://calendar.google.com/*"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}
