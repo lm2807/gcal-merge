@@ -29,8 +29,11 @@ Click the toolbar icon to turn merging off/on (badge shows `off`).
 - Switching tabs dispatches a click on the hidden duplicate, so the popup is
   Google's real one for that calendar's copy.
 
-Copies made separately (not one shared invite) have different IDs and are not
-merged.
+- Copies made with "Copy to…" get a new event ID, so as a fallback, single
+  tiles from different calendars merge when they sit in the same day/row, show
+  the same visible title and time text, and occupy the same slot (same top and
+  height, or same left and width). Screen-reader-only text is ignored because
+  it names the calendar. Turn this off with `chrome.storage.sync.set({matchCopies: false})`.
 
 ## Debugging
 

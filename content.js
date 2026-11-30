@@ -16,7 +16,7 @@
   const ATTR = 'data-eventid';
   const CAL_SUFFIX = { m: 'gmail.com', g: 'group.calendar.google.com' };
 
-  const settings = { enabled: true, debug: false };
+  const settings = { enabled: true, debug: false, matchCopies: true };
   const touched = new Map();   // element -> [{ prop, orig, origPri, applied }]
   let keptInfo = new Map();    // kept tile element -> group info (rebuilt every pass)
   let learnedNames = {};       // full calendar id -> display name (persisted)
@@ -156,6 +156,78 @@
     return { el, color: { r: 128, g: 128, b: 128, a: 1 }, outlined: false };
   }
 
+  // ---------- matching copies that don't share an ID ----------
+  // "Copy to <calendar>" creates a new event ID, so fall back to what's on
+  // screen: same layout container, same title, same time text, same slot.
+
+  const TIME_PART = '\\d{1,2}(?::\\d{2})?\\s*(?:am|pm|a|p)?';
+  const TIME_RE = new RegExp(`^${TIME_PART}(?:\\s*(?:–|—|-|to)\\s*${TIME_PART})?$`, 'i');
+  const LEADING_TIME_RE = new RegExp(`^(${TIME_PART}(?:\\s*(?:–|—|-|to)\\s*${TIME_PART})?)\\s+(.*)$`, 'i');
+
+  // Text a person can see on the tile (skips screen-reader-only text, which
+  // often names the calendar and would make copies look different).
+  function hiddenWithin(el, tile) {
+    for (let p = el; p && p !== tile.parentElement; p = p.parentElement) {
+      const r = p.getBoundingClientRect();
+      if (r.width <= 1 || r.height <= 1) return true;
+      const cs = getComputedStyle(p);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return true;
+      if ((cs.clip && cs.clip !== 'auto') || (cs.clipPath && cs.clipPath !== 'none')) return true;
+    }
+    return false;
+  }
+
+  function titleAndTime(tile) {
+    const parts = [];
+    const walker = document.createTreeWalker(tile, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const text = n.nodeValue.replace(/\s+/g, ' ').trim();
+      if (!text || !n.parentElement || hiddenWithin(n.parentElement, tile)) continue;
+      for (let part of text.split(/,\s+/)) {
+        part = part.replace(/^[\s,·•]+|[\s,·•]+$/g, '');
+        if (!part || !/[\p{L}\p{N}]/u.test(part)) continue;
+        const lead = part.match(LEADING_TIME_RE); // month view: "1pm Short Cut"
+        if (lead) parts.push(lead[1], lead[2]);
+        else parts.push(part);
+      }
+    }
+    const times = parts.filter((p) => TIME_RE.test(p));
+    const title = parts.find((p) => !TIME_RE.test(p)) || '';
+    return { title: title.toLowerCase(), time: times.join(' ').toLowerCase().replace(/\s+/g, '') };
+  }
+
+  function sameSlot(a, b) {
+    const close = (x, y) => Math.abs(x - y) < 2;
+    const sameRow = close(a.rect.top, b.rect.top) && close(a.rect.height, b.rect.height);
+    const sameColumn = close(a.rect.left, b.rect.left) && close(a.rect.width, b.rect.width);
+    return sameRow || sameColumn;
+  }
+
+  // Merge single tiles that look like copies of each other into new groups.
+  function addLookalikeGroups(groups) {
+    const singles = [];
+    for (const [key, g] of groups) {
+      if (g.length === 1 && g[0].cal) { singles.push(g[0]); groups.delete(key); }
+    }
+    const buckets = new Map();
+    for (const t of singles) {
+      const { title, time } = titleAndTime(t.el);
+      const key = title ? `${containerKey(t.container)}|${title}|${time}` : `solo|${t.value}`;
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(t);
+    }
+    let n = 0;
+    for (const [key, bucket] of buckets) {
+      const clusters = [];
+      for (const t of bucket) {
+        const c = clusters.find((cl) => sameSlot(cl[0], t) && !cl.some((m) => m.cal === t.cal));
+        if (c) c.push(t);
+        else clusters.push([t]);
+      }
+      for (const c of clusters) groups.set(`look|${key}|${n++}`, c);
+    }
+  }
+
   // ---------- merging ----------
 
   const containerIds = new WeakMap();
@@ -184,6 +256,7 @@
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(t);
     }
+    if (settings.matchCopies) addLookalikeGroups(groups);
 
     let mergedCount = 0;
     for (const raw of groups.values()) {
@@ -457,14 +530,16 @@
   }
 
   async function start() {
-    const s = await chrome.storage.sync.get(['enabled', 'debug']);
+    const s = await chrome.storage.sync.get(['enabled', 'debug', 'matchCopies']);
     settings.enabled = s.enabled !== false;
     settings.debug = !!s.debug;
+    settings.matchCopies = s.matchCopies !== false;
     learnedNames = (await chrome.storage.local.get('names')).names || {};
 
     chrome.storage.onChanged.addListener((changes) => {
       if (changes.enabled) settings.enabled = changes.enabled.newValue !== false;
       if (changes.debug) settings.debug = !!changes.debug.newValue;
+      if (changes.matchCopies) settings.matchCopies = changes.matchCopies.newValue !== false;
       if (changes.names) learnedNames = changes.names.newValue || {};
       schedule();
     });
