@@ -41,3 +41,7 @@ Click the toolbar icon to turn merging off/on (badge shows `off`).
   console enables `[calendar-merge]` logs in the Calendar tab.
 - `dev/inspect.js`: paste into the Calendar DevTools console to copy a dump of
   duplicate tiles, the open popup and sidebar markup to the clipboard.
+
+## License
+
+[MIT](LICENSE).
